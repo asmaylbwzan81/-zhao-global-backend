@@ -2,6 +2,7 @@
 Central settings, loaded from environment variables (Railway sets these).
 Nothing secret is ever hard-coded here or committed to git.
 """
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -9,8 +10,19 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # Railway injects this automatically when a Postgres service is linked
-    # via a ${{Postgres.DATABASE_URL}} reference variable.
+    # via a ${{Postgres.DATABASE_URL}} reference variable. Railway's own
+    # Postgres URL looks like postgresql://... (sync-style) — normalize it
+    # to the asyncpg driver the app actually uses, whatever form it arrives in.
     database_url: str = "postgresql+asyncpg://localhost/zhao_global_dev"
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_asyncpg_driver(cls, v: str) -> str:
+        if v.startswith("postgres://"):
+            return "postgresql+asyncpg://" + v[len("postgres://"):]
+        if v.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + v[len("postgresql://"):]
+        return v
 
     # Admin auth (ZHAO Admin). Set as real secrets in Railway, never in code.
     admin_jwt_secret: str = "dev-only-insecure-secret-change-me"
