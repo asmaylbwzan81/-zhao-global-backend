@@ -10,6 +10,7 @@ import json
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
 from sqlalchemy import text, select
@@ -18,6 +19,7 @@ from app.config import settings
 from app.models import AdminUser
 from app.security import hash_password
 from app.routers import admin as admin_router
+from app.routers import storefront as storefront_router
 
 
 async def seed_admin_accounts():
@@ -54,7 +56,19 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="ZHAO Global Backend", version="0.1.0", lifespan=lifespan)
+
+# Step 6: the storefront app runs from its own origin (a Capacitor/Android
+# WebView, not this server), so it needs CORS to call /api/storefront/*.
+# Scoped to GET only — this never grants write access to anything.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET"],
+    allow_headers=["*"],
+)
+
 app.include_router(admin_router.router)
+app.include_router(storefront_router.router)
 
 # ZHAO Admin — the actual page your brother (and you) log into. Served
 # directly from this same service, so there's one URL for everything.

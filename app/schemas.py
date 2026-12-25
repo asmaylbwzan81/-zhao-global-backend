@@ -67,6 +67,21 @@ class SupplierProductOut(BaseModel):
     raw_category: str | None = None
 
 
+class StorefrontProductOut(BaseModel):
+    """Public shape returned to the customer-facing app. Deliberately
+    narrower than ProductOut — no supplier_product_id, no cost/margin
+    fields, nothing internal, ever."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    description: str | None = None
+    category: str
+    images: list[str]
+    retail_price_usd: float
+    stock_status: str
+
+
 class ReviewDecisionRequest(BaseModel):
     shipping_cost_usd: float = 0.0
     margin_percent: float | None = None  # None -> server's default margin
