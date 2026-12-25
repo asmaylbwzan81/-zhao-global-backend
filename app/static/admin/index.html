@@ -214,6 +214,19 @@
   }
   .review-result.ok { color: var(--ok); }
   .review-result.fail { color: #ff8a8a; }
+
+  .sync-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sync-bar button { width: auto; padding: 10px 20px; white-space: nowrap; }
+  .sync-bar .sync-note { color: var(--muted); font-size: 13px; }
+  .price-up { color: var(--pending); }
+  .price-down { color: var(--ok); }
 </style>
 </head>
 <body>
@@ -242,6 +255,7 @@
   </div>
   <div class="tabs">
     <div class="tab active" data-tab="staged">Staged Imports</div>
+    <div class="tab" data-tab="sync">Price Sync</div>
     <div class="tab" data-tab="products">Products</div>
     <div class="tab" data-tab="suppliers">Suppliers</div>
   </div>
@@ -356,6 +370,8 @@ async function loadTab(tab) {
   try {
     if (tab === 'staged') {
       await renderStagedTab();
+    } else if (tab === 'sync') {
+      await renderSyncTab();
     } else if (tab === 'products') {
       const products = await authedFetch('/api/admin/products');
       renderProducts(products);
@@ -482,6 +498,108 @@ async function handleReview(btn, action) {
       ? `Approved — $${result.retail_price_usd.toFixed(2)}`
       : 'Rejected';
     // Item is reviewed now — remove its row instead of a full reload.
+    setTimeout(() => { row.remove(); }, 700);
+  } catch (err) {
+    resultBox.className = 'review-result fail';
+    resultBox.textContent = err.message;
+    buttons.forEach(b => b.disabled = false);
+  }
+}
+
+async function renderSyncTab() {
+  content.innerHTML = `
+    <div class="sync-bar">
+      <button type="button" id="run-sync-btn">Check prices now</button>
+      <div class="sync-note">Also runs automatically in the background every few hours. Nothing here ever changes a live price by itself — every change below needs your (or your brother's) approval.</div>
+    </div>
+    <div class="job-result" id="sync-result"></div>
+    <div id="sync-list"><div class="empty-state"><div class="big">Loading…</div></div></div>
+  `;
+
+  document.getElementById('run-sync-btn').addEventListener('click', async (e) => {
+    const btn = e.target;
+    const resultBox = document.getElementById('sync-result');
+    btn.disabled = true;
+    btn.textContent = 'Checking CJdropshipping…';
+    resultBox.style.display = 'none';
+    try {
+      const log = await authedFetch('/api/admin/sync/run-now', { method: 'POST' });
+      resultBox.className = 'job-result ok';
+      resultBox.textContent = `Checked ${log.products_checked} product(s) — ${log.price_changes_detected} price change(s) found.`;
+      resultBox.style.display = 'block';
+      await loadSyncRevisions();
+    } catch (err) {
+      resultBox.className = 'job-result fail';
+      resultBox.textContent = err.message;
+      resultBox.style.display = 'block';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Check prices now';
+    }
+  });
+
+  await loadSyncRevisions();
+}
+
+async function loadSyncRevisions() {
+  const list = document.getElementById('sync-list');
+  const revisions = await authedFetch('/api/admin/sync-revisions');
+  if (revisions.length === 0) {
+    list.innerHTML = `
+      <div class="empty-state">
+        <div class="big">No pending price changes</div>
+        <div class="small">When the supplier's price on one of your approved products changes, it'll show up here for you to approve or reject — your current prices stay exactly as they are until then.</div>
+      </div>`;
+    return;
+  }
+  let rows = revisions.map(r => {
+    const up = r.new_retail_price_usd > r.old_retail_price_usd;
+    const arrow = up ? '▲' : '▼';
+    const cls = up ? 'price-up' : 'price-down';
+    return `
+    <tr data-rev-id="${r.id}">
+      <td>${r.product_name}</td>
+      <td>$${r.old_retail_price_usd.toFixed(2)}</td>
+      <td class="${cls}">${arrow} $${r.new_retail_price_usd.toFixed(2)} (${r.change_percent.toFixed(1)}%)</td>
+      <td>
+        <div class="review-controls">
+          <button class="approve-btn" type="button">Approve</button>
+          <button class="reject-btn" type="button">Reject</button>
+        </div>
+        <div class="review-result"></div>
+      </td>
+    </tr>`;
+  }).join('');
+  list.innerHTML = `
+    <table>
+      <thead><tr><th>Product</th><th>Current price</th><th>New price</th><th>Review</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+
+  list.querySelectorAll('.approve-btn').forEach(btn => {
+    btn.addEventListener('click', () => handleSyncReview(btn, 'approve'));
+  });
+  list.querySelectorAll('.reject-btn').forEach(btn => {
+    btn.addEventListener('click', () => handleSyncReview(btn, 'reject'));
+  });
+}
+
+async function handleSyncReview(btn, action) {
+  const row = btn.closest('tr');
+  const revId = row.dataset.revId;
+  const resultBox = row.querySelector('.review-result');
+  const buttons = row.querySelectorAll('button');
+
+  buttons.forEach(b => b.disabled = true);
+  resultBox.textContent = action === 'approve' ? 'Approving…' : 'Rejecting…';
+  resultBox.className = 'review-result';
+
+  try {
+    const result = await authedFetch(`/api/admin/sync-revisions/${revId}/${action}`, { method: 'POST' });
+    resultBox.className = 'review-result ok';
+    resultBox.textContent = action === 'approve'
+      ? `Approved — now $${result.retail_price_usd.toFixed(2)}`
+      : 'Rejected — price unchanged';
     setTimeout(() => { row.remove(); }, 700);
   } catch (err) {
     resultBox.className = 'review-result fail';

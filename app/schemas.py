@@ -99,3 +99,31 @@ class ReviewDecisionOut(BaseModel):
     base_cost_usd: float
     shipping_cost_usd: float
     margin_percent: float
+
+
+class SyncRevisionOut(BaseModel):
+    """Step 7: one pending price change found during a scheduled sync,
+    waiting for an admin to approve or reject it. Includes the product's
+    own name so ZHAO Admin can show a readable list without a second
+    lookup."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    product_id: int
+    product_name: str
+    old_retail_price_usd: float
+    new_retail_price_usd: float
+    change_percent: float
+    status: str
+
+
+class SyncLogOut(BaseModel):
+    """What a manual "run sync now" call returns — a summary of what the
+    run found, not the revisions themselves (those are listed separately
+    so a slow or failed run doesn't block seeing older pending ones)."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    products_checked: int
+    price_changes_detected: int
+    stock_changes_detected: int

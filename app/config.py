@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     default_margin_percent: float = 15.0
     max_auto_price_change_percent: float = 20.0  # beyond this, force manual review
 
+    # Step 7: how often the background price-sync loop runs. It only ever
+    # creates pending sync_revisions rows — never changes a live price by
+    # itself, no matter how this is set.
+    sync_interval_hours: float = 12.0
+
     # One-time admin seeding. JSON string, e.g.
     # '[{"username":"ismail","password":"...","role":"owner"}]'
     # Set only as a Railway env var — never committed. The app clears its own

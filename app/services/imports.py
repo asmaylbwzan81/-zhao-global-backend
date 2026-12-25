@@ -85,6 +85,7 @@ async def run_cj_import(
                 db.add(SupplierProduct(
                     supplier_id=supplier.id,
                     supplier_sku=detail.product_sku,
+                    supplier_pid=detail.pid,
                     raw_name=detail.name_en,
                     raw_description=detail.description,
                     raw_price=_parse_cj_price(detail.sell_price),
@@ -95,6 +96,7 @@ async def run_cj_import(
                 ))
                 items_new += 1
             else:
+                row.supplier_pid = detail.pid
                 row.raw_name = detail.name_en
                 row.raw_description = detail.description
                 row.raw_price = _parse_cj_price(detail.sell_price)

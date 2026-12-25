@@ -50,6 +50,10 @@ class SupplierProduct(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"))
     supplier_sku: Mapped[str] = mapped_column(String(120))
+    # The supplier's own product id (CJ's `pid`) — distinct from supplier_sku
+    # and needed to re-query this exact product later (Step 7 price sync).
+    # Nullable: rows imported before Step 7 won't have it until re-imported.
+    supplier_pid: Mapped[str] = mapped_column(String(120), nullable=True)
     raw_name: Mapped[str] = mapped_column(String(500))
     raw_description: Mapped[str] = mapped_column(Text, nullable=True)
     raw_price: Mapped[float] = mapped_column(Float)
@@ -147,3 +151,29 @@ class SyncLog(Base):
     stock_changes_detected: Mapped[int] = mapped_column(Integer, default=0)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SyncRevision(Base):
+    """Step 7: a price change detected for an already-approved product during
+    a scheduled supplier sync. NEVER applied automatically — this row just
+    sits as 'pending' until an admin (either account, same rule as Step 5)
+    approves or rejects it in ZHAO Admin. Only approval touches the real
+    Product row."""
+    __tablename__ = "sync_revisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    sync_log_id: Mapped[int] = mapped_column(ForeignKey("sync_log.id"), nullable=True)
+
+    old_base_cost_usd: Mapped[float] = mapped_column(Float)
+    new_base_cost_usd: Mapped[float] = mapped_column(Float)
+    old_retail_price_usd: Mapped[float] = mapped_column(Float)
+    new_retail_price_usd: Mapped[float] = mapped_column(Float)
+    change_percent: Mapped[float] = mapped_column(Float)  # |new-old| / old * 100, for sorting/flagging
+
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|approved|rejected
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_by: Mapped[str] = mapped_column(String(120), nullable=True)
+
+    product: Mapped["Product"] = relationship()

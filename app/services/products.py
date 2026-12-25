@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models import Product, PriceHistory, SupplierProduct
+from app.models import Product, PriceHistory, SupplierProduct, SyncRevision
 from app.services.pricing import price_supplier_product
 
 
@@ -113,3 +113,49 @@ async def reject_supplier_product(
     await db.commit()
     await db.refresh(product)
     return product
+
+
+async def approve_sync_revision(
+    db: AsyncSession,
+    revision: SyncRevision,
+    admin_username: str,
+) -> Product:
+    """Step 7: apply a pending price-sync revision to the real Product row.
+    This is the ONLY place a sync-detected price change ever reaches the
+    live catalog — it never happens automatically."""
+    product = await db.get(Product, revision.product_id)
+    old_price = product.retail_price_usd
+
+    product.base_cost_usd = revision.new_base_cost_usd
+    product.retail_price_usd = revision.new_retail_price_usd
+    product.updated_at = datetime.now(timezone.utc)
+
+    db.add(PriceHistory(
+        product_id=product.id,
+        old_price_usd=old_price,
+        new_price_usd=revision.new_retail_price_usd,
+        reason="supplier_price_change",
+    ))
+
+    revision.status = "approved"
+    revision.reviewed_at = datetime.now(timezone.utc)
+    revision.reviewed_by = admin_username
+
+    await db.commit()
+    await db.refresh(product)
+    return product
+
+
+async def reject_sync_revision(
+    db: AsyncSession,
+    revision: SyncRevision,
+    admin_username: str,
+) -> SyncRevision:
+    """Dismiss a detected price change without touching the live Product."""
+    revision.status = "rejected"
+    revision.reviewed_at = datetime.now(timezone.utc)
+    revision.reviewed_by = admin_username
+
+    await db.commit()
+    await db.refresh(revision)
+    return revision

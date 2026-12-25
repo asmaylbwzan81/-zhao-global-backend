@@ -6,7 +6,9 @@ is reachable and the database is reachable. No supplier calls, no admin
 auth, no customer-facing endpoint yet — those are Steps 2+ and each gets
 built and tested on its own, per the agreed incremental sequence.
 """
+import asyncio
 import json
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -20,6 +22,9 @@ from app.models import AdminUser
 from app.security import hash_password
 from app.routers import admin as admin_router
 from app.routers import storefront as storefront_router
+from app.services.sync import run_price_sync
+
+logger = logging.getLogger("zhao_global.sync")
 
 
 async def seed_admin_accounts():
@@ -49,10 +54,34 @@ async def seed_admin_accounts():
         await db.commit()
 
 
+async def _price_sync_loop():
+    """Step 7: runs run_price_sync() on a timer, forever, in the background.
+    This ONLY ever creates pending sync_revisions rows for an admin to
+    review — it never touches a live Product price by itself. One failed
+    iteration (e.g. CJ API hiccup) is logged and the loop keeps going; it
+    never crashes the server."""
+    interval_seconds = max(settings.sync_interval_hours, 0.01) * 3600
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            async with SessionLocal() as db:
+                log = await run_price_sync(db)
+                logger.info(
+                    "price sync finished: checked=%s price_changes=%s",
+                    log.products_checked, log.price_changes_detected,
+                )
+        except Exception:  # pragma: no cover - defensive, loop must survive
+            logger.exception("price sync iteration failed, will retry next interval")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await seed_admin_accounts()
-    yield
+    sync_task = asyncio.create_task(_price_sync_loop())
+    try:
+        yield
+    finally:
+        sync_task.cancel()
 
 
 app = FastAPI(title="ZHAO Global Backend", version="0.1.0", lifespan=lifespan)

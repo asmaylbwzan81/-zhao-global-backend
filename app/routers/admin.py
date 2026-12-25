@@ -13,15 +13,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_admin
 from app.db import get_db
-from app.models import AdminUser, Supplier, Product, SupplierProduct
+from app.models import AdminUser, Supplier, Product, SupplierProduct, SyncRevision
 from app.schemas import (
     LoginRequest, LoginResponse, MeResponse, SupplierOut, ProductOut,
     ImportJobRequest, ImportJobOut, SupplierProductOut,
     ReviewDecisionRequest, ReviewDecisionOut,
+    SyncRevisionOut, SyncLogOut,
 )
 from app.security import verify_password, create_access_token
 from app.services.imports import run_cj_import, get_or_create_cj_supplier
-from app.services.products import approve_supplier_product, reject_supplier_product
+from app.services.products import (
+    approve_supplier_product, reject_supplier_product,
+    approve_sync_revision, reject_sync_revision,
+)
+from app.services.sync import run_price_sync
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -139,3 +144,78 @@ async def reject_staged_product(
     supplier_product = await _get_staged_product_or_404(db, supplier_product_id)
     product = await reject_supplier_product(db, supplier_product, admin_username=current["sub"])
     return product
+
+
+# ---------------------------------------------------------------------------
+# Step 7: scheduled price sync — review queue for detected supplier price
+# changes. Same open-to-either-admin rule as the Step 5 review queue above.
+# ---------------------------------------------------------------------------
+
+@router.post("/sync/run-now", response_model=SyncLogOut)
+async def trigger_price_sync_now(
+    db: AsyncSession = Depends(get_db),
+    current=Depends(get_current_admin),
+):
+    """Manually trigger a price-sync run (the same thing the background
+    scheduler runs automatically every few hours). Never changes a live
+    Product's price by itself — it only ever creates pending SyncRevision
+    rows, below, for a human to approve or reject."""
+    log = await run_price_sync(db)
+    return log
+
+
+@router.get("/sync-revisions", response_model=list[SyncRevisionOut])
+async def list_sync_revisions(
+    db: AsyncSession = Depends(get_db),
+    current=Depends(get_current_admin),
+):
+    """Pending price changes found by the sync, waiting for a decision."""
+    result = await db.execute(
+        select(SyncRevision, Product.name)
+        .join(Product, SyncRevision.product_id == Product.id)
+        .where(SyncRevision.status == "pending")
+    )
+    return [
+        SyncRevisionOut(
+            id=revision.id,
+            product_id=revision.product_id,
+            product_name=product_name,
+            old_retail_price_usd=revision.old_retail_price_usd,
+            new_retail_price_usd=revision.new_retail_price_usd,
+            change_percent=revision.change_percent,
+            status=revision.status,
+        )
+        for revision, product_name in result.all()
+    ]
+
+
+async def _get_sync_revision_or_404(db: AsyncSession, revision_id: int) -> SyncRevision:
+    result = await db.execute(select(SyncRevision).where(SyncRevision.id == revision_id))
+    revision = result.scalar_one_or_none()
+    if revision is None:
+        raise HTTPException(status_code=404, detail="Sync revision not found")
+    if revision.status != "pending":
+        raise HTTPException(status_code=409, detail="This revision was already reviewed")
+    return revision
+
+
+@router.post("/sync-revisions/{revision_id}/approve", response_model=ReviewDecisionOut)
+async def approve_sync_revision_endpoint(
+    revision_id: int,
+    db: AsyncSession = Depends(get_db),
+    current=Depends(get_current_admin),
+):
+    revision = await _get_sync_revision_or_404(db, revision_id)
+    product = await approve_sync_revision(db, revision, admin_username=current["sub"])
+    return product
+
+
+@router.post("/sync-revisions/{revision_id}/reject")
+async def reject_sync_revision_endpoint(
+    revision_id: int,
+    db: AsyncSession = Depends(get_db),
+    current=Depends(get_current_admin),
+):
+    revision = await _get_sync_revision_or_404(db, revision_id)
+    await reject_sync_revision(db, revision, admin_username=current["sub"])
+    return {"id": revision.id, "status": "rejected"}
