@@ -36,3 +36,32 @@ class ProductOut(BaseModel):
     status: str
     retail_price_usd: float
     stock_status: str
+
+
+class ImportJobRequest(BaseModel):
+    keyword: str
+    max_items: int = 20
+
+
+class ImportJobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    supplier_id: int
+    query_or_category: str
+    status: str
+    items_found: int
+    items_new: int
+    items_updated: int
+    error: str | None = None
+
+
+class SupplierProductOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    supplier_sku: str
+    raw_name: str
+    raw_price: float
+    raw_currency: str
+    raw_category: str | None = None
