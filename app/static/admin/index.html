@@ -159,6 +159,34 @@
   }
   .status-pending_review { background: #3a3220; color: var(--pending); }
   .status-approved { background: #1a3a28; color: var(--ok); }
+
+  .import-bar {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 20px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .import-bar input {
+    margin-bottom: 0;
+    width: auto;
+  }
+  .import-bar input[name="keyword"] { flex: 1; }
+  .import-bar input[name="max_items"] { width: 90px; }
+  .import-bar button {
+    width: auto;
+    padding: 10px 20px;
+    white-space: nowrap;
+  }
+  .job-result {
+    margin-bottom: 16px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    display: none;
+  }
+  .job-result.ok { background: #122a1c; border: 1px solid #1f4a30; color: var(--ok); }
+  .job-result.fail { background: #3a1c1c; border: 1px solid #5c2b2b; color: #ff8a8a; }
 </style>
 </head>
 <body>
@@ -186,7 +214,8 @@
     <button class="logout-btn" id="logout-btn">Sign out</button>
   </div>
   <div class="tabs">
-    <div class="tab active" data-tab="products">Products</div>
+    <div class="tab active" data-tab="staged">Staged Imports</div>
+    <div class="tab" data-tab="products">Products</div>
     <div class="tab" data-tab="suppliers">Suppliers</div>
   </div>
   <div class="content" id="content">
@@ -214,7 +243,7 @@ function showApp() {
   appScreen.style.display = 'block';
   document.getElementById('who-username').textContent = username;
   document.getElementById('who-role').textContent = role;
-  loadTab('products');
+  loadTab('staged');
 }
 
 function showLogin() {
@@ -274,22 +303,33 @@ document.querySelectorAll('.tab').forEach(tab => {
   });
 });
 
-async function authedFetch(path) {
+async function authedFetch(path, options = {}) {
   const res = await fetch(`${API}${path}`, {
-    headers: { 'Authorization': `Bearer ${token}` },
+    ...options,
+    headers: {
+      'Authorization': `Bearer ${token}`,
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {}),
+    },
   });
   if (res.status === 401) {
     sessionStorage.clear();
     showLogin();
     throw new Error('Session expired');
   }
-  return res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || `Request failed (${res.status})`);
+  }
+  return data;
 }
 
 async function loadTab(tab) {
   content.innerHTML = '<div class="empty-state"><div class="big">Loading…</div></div>';
   try {
-    if (tab === 'products') {
+    if (tab === 'staged') {
+      await renderStagedTab();
+    } else if (tab === 'products') {
       const products = await authedFetch('/api/admin/products');
       renderProducts(products);
     } else {
@@ -299,6 +339,77 @@ async function loadTab(tab) {
   } catch (err) {
     content.innerHTML = `<div class="empty-state"><div class="big">${err.message}</div></div>`;
   }
+}
+
+async function renderStagedTab() {
+  content.innerHTML = `
+    <form class="import-bar" id="import-form">
+      <input type="text" name="keyword" placeholder="Search keyword, e.g. kids winter slippers" required>
+      <input type="number" name="max_items" value="20" min="1" max="100" title="Max items">
+      <button type="submit" id="import-btn">Run Import</button>
+    </form>
+    <div class="job-result" id="job-result"></div>
+    <div id="staged-list"><div class="empty-state"><div class="big">Loading…</div></div></div>
+  `;
+
+  document.getElementById('import-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('import-btn');
+    const resultBox = document.getElementById('job-result');
+    const keyword = e.target.keyword.value;
+    const maxItems = parseInt(e.target.max_items.value, 10) || 20;
+
+    btn.disabled = true;
+    btn.textContent = 'Searching CJdropshipping…';
+    resultBox.style.display = 'none';
+
+    try {
+      const job = await authedFetch('/api/admin/import-jobs', {
+        method: 'POST',
+        body: JSON.stringify({ keyword, max_items: maxItems }),
+      });
+      resultBox.className = 'job-result ' + (job.status === 'done' ? 'ok' : 'fail');
+      resultBox.textContent = job.status === 'done'
+        ? `Done — found ${job.items_found}, ${job.items_new} new, ${job.items_updated} updated.`
+        : `Failed: ${job.error}`;
+      resultBox.style.display = 'block';
+      await loadStagedProducts();
+    } catch (err) {
+      resultBox.className = 'job-result fail';
+      resultBox.textContent = err.message;
+      resultBox.style.display = 'block';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Run Import';
+    }
+  });
+
+  await loadStagedProducts();
+}
+
+async function loadStagedProducts() {
+  const list = document.getElementById('staged-list');
+  const staged = await authedFetch('/api/admin/supplier-products');
+  if (staged.length === 0) {
+    list.innerHTML = `
+      <div class="empty-state">
+        <div class="big">Nothing staged yet</div>
+        <div class="small">Run an import above — results land here first, never on the storefront, until a later review step approves them.</div>
+      </div>`;
+    return;
+  }
+  let rows = staged.map(p => `
+    <tr>
+      <td>${p.raw_name}</td>
+      <td>${p.supplier_sku}</td>
+      <td>${p.raw_currency} ${p.raw_price.toFixed(2)}</td>
+      <td>${p.raw_category || '—'}</td>
+    </tr>`).join('');
+  list.innerHTML = `
+    <table>
+      <thead><tr><th>Name</th><th>Supplier SKU</th><th>Cost</th><th>Category</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
 }
 
 function renderProducts(products) {
