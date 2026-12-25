@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
 from app.models import Base, SupplierProduct
-from app.services.imports import run_cj_import, get_or_create_cj_supplier
+from app.services.imports import run_cj_import, get_or_create_cj_supplier, _parse_cj_price
 from app.suppliers.cjdropshipping import CJProductSummary, CJProductDetail
 
 
@@ -110,3 +110,50 @@ async def test_staging_never_touches_the_real_products_table(db_session):
 
     result = await db_session.execute(select(Product))
     assert result.scalars().all() == []
+
+
+def test_parse_cj_price_handles_a_plain_number():
+    assert _parse_cj_price("2.10") == 2.10
+    assert _parse_cj_price(2.10) == 2.10
+
+
+def test_parse_cj_price_handles_a_range_discovered_in_a_real_live_import():
+    """A real CJ live import returned sellPrice="1.45-1.61" for a
+    multi-variant product — this crashed the server (ValueError) before
+    this fix. We take the midpoint as the single-product cost basis."""
+    assert _parse_cj_price("1.45-1.61") == 1.53
+    assert _parse_cj_price("3.71-4.94") == 4.33
+
+
+def test_parse_cj_price_handles_missing_or_junk_values():
+    assert _parse_cj_price(None) == 0.0
+    assert _parse_cj_price("") == 0.0
+    assert _parse_cj_price("not-a-number") == 0.0
+
+
+@pytest.mark.asyncio
+async def test_import_survives_a_range_priced_product(db_session):
+    """End-to-end proof the 500 we saw live can't happen again: a
+    range-priced product must land in staging, not crash the import."""
+    supplier = await get_or_create_cj_supplier(db_session)
+    summaries = [
+        CJProductSummary(pid="P3", sku="SKU-3", name_en="Variant slippers",
+                          big_image="img3.jpg", sell_price="1.45-1.61"),
+    ]
+    details = {
+        "P3": CJProductDetail(pid="P3", product_sku="SKU-3", name_en="Variant slippers",
+                               description="Comes in several sizes", images=["img3.jpg"],
+                               sell_price="1.45-1.61", category_name="Kids Shoes"),
+    }
+    fake = FakeCJClient(summaries, details)
+
+    job = await run_cj_import(db_session, supplier, "variant slippers", max_items=20, client=fake)
+
+    assert job.status == "done"
+    assert job.items_new == 1
+
+    result = await db_session.execute(
+        select(SupplierProduct).where(SupplierProduct.supplier_sku == "SKU-3")
+    )
+    row = result.scalar_one()
+    assert row.raw_price == 1.53

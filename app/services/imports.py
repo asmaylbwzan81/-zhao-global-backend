@@ -15,6 +15,31 @@ from app.models import ImportJob, Supplier, SupplierProduct
 from app.suppliers.cjdropshipping import CJClient, CJApiError
 
 
+def _parse_cj_price(raw) -> float:
+    """CJ's `sellPrice` is usually a plain number, but for a product with
+    several variants at different prices it comes back as a range string,
+    e.g. "1.45-1.61" — discovered from a real live import, not the docs.
+    We take the midpoint as the single-product cost basis for now; once
+    variants are supported (out of scope for Step 3) each variant will get
+    its own exact price instead of this approximation."""
+    if raw is None or raw == "":
+        return 0.0
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    text = str(raw).strip()
+    if "-" in text:
+        low_s, _, high_s = text.partition("-")
+        try:
+            low, high = float(low_s), float(high_s)
+            return round((low + high) / 2, 2)
+        except ValueError:
+            return 0.0
+    try:
+        return float(text)
+    except ValueError:
+        return 0.0
+
+
 async def run_cj_import(
     db: AsyncSession,
     supplier: Supplier,
@@ -62,7 +87,7 @@ async def run_cj_import(
                     supplier_sku=detail.product_sku,
                     raw_name=detail.name_en,
                     raw_description=detail.description,
-                    raw_price=float(detail.sell_price or 0),
+                    raw_price=_parse_cj_price(detail.sell_price),
                     raw_currency="USD",  # CJ's listV2/query prices are quoted in USD
                     raw_images=detail.images,
                     raw_variants=[],  # variants are a separate CJ call, not in Step 3 scope
@@ -72,7 +97,7 @@ async def run_cj_import(
             else:
                 row.raw_name = detail.name_en
                 row.raw_description = detail.description
-                row.raw_price = float(detail.sell_price or 0)
+                row.raw_price = _parse_cj_price(detail.sell_price)
                 row.raw_images = detail.images
                 row.raw_category = detail.category_name
                 row.last_fetched_at = datetime.now(timezone.utc)
