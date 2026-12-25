@@ -10,6 +10,8 @@ import json
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import RedirectResponse
 from sqlalchemy import text, select
 from app.db import engine, SessionLocal
 from app.config import settings
@@ -54,9 +56,18 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="ZHAO Global Backend", version="0.1.0", lifespan=lifespan)
 app.include_router(admin_router.router)
 
+# ZHAO Admin — the actual page your brother (and you) log into. Served
+# directly from this same service, so there's one URL for everything.
+app.mount("/admin", StaticFiles(directory="app/static/admin", html=True), name="admin")
+
 
 @app.get("/")
 async def root():
+    return RedirectResponse(url="/admin")
+
+
+@app.get("/api")
+async def api_root():
     return {"service": "zhao-global-backend", "status": "ok"}
 
 

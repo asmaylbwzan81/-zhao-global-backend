@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZHAO Admin</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --border: #262b36;
+    --text: #e8eaed;
+    --muted: #8a8f98;
+    --accent: #ff6a3d;
+    --accent-dim: #3a241c;
+    --ok: #2fbf71;
+    --pending: #f0ad4e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .center-screen {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 32px;
+    width: 100%;
+    max-width: 360px;
+  }
+  .logo {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    margin-bottom: 4px;
+  }
+  .logo span { color: var(--accent); }
+  .subtitle { color: var(--muted); font-size: 13px; margin-bottom: 24px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  input {
+    width: 100%;
+    padding: 10px 12px;
+    background: #0d0f13;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 14px;
+    margin-bottom: 16px;
+  }
+  input:focus { outline: none; border-color: var(--accent); }
+  button {
+    width: 100%;
+    padding: 11px;
+    background: var(--accent);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { opacity: 0.92; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .error {
+    background: #3a1c1c;
+    border: 1px solid #5c2b2b;
+    color: #ff8a8a;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    margin-bottom: 16px;
+    display: none;
+  }
+
+  /* dashboard */
+  .app { display: none; min-height: 100vh; }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .who { font-size: 13px; color: var(--muted); }
+  .who b { color: var(--text); }
+  .role-badge {
+    display: inline-block;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-dim);
+    color: var(--accent);
+    margin-left: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .logout-btn {
+    width: auto;
+    padding: 7px 14px;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .logout-btn:hover { color: var(--text); border-color: var(--muted); }
+  .tabs { display: flex; gap: 4px; padding: 16px 24px 0; }
+  .tab {
+    padding: 10px 18px;
+    border-radius: 8px 8px 0 0;
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 14px;
+    border: 1px solid transparent;
+  }
+  .tab.active {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-bottom-color: var(--panel);
+  }
+  .content {
+    padding: 24px;
+    background: var(--panel);
+    margin: 0 24px;
+    border: 1px solid var(--border);
+    border-radius: 0 10px 10px 10px;
+    min-height: 300px;
+  }
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 60px 20px;
+    color: var(--muted);
+    text-align: center;
+  }
+  .empty-state .big { font-size: 15px; color: var(--text); margin-bottom: 6px; }
+  .empty-state .small { font-size: 13px; max-width: 420px; line-height: 1.5; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; }
+  .status-pill {
+    display: inline-block;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+  .status-pending_review { background: #3a3220; color: var(--pending); }
+  .status-approved { background: #1a3a28; color: var(--ok); }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div class="center-screen" id="login-screen">
+  <div class="card">
+    <div class="logo">ZHAO <span>Admin</span></div>
+    <div class="subtitle">Sign in to manage suppliers and products</div>
+    <div class="error" id="login-error"></div>
+    <form id="login-form">
+      <label for="username">Username</label>
+      <input id="username" name="username" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit" id="login-btn">Sign in</button>
+    </form>
+  </div>
+</div>
+
+<!-- DASHBOARD -->
+<div class="app" id="app-screen">
+  <div class="topbar">
+    <div class="who">Signed in as <b id="who-username"></b><span class="role-badge" id="who-role"></span></div>
+    <button class="logout-btn" id="logout-btn">Sign out</button>
+  </div>
+  <div class="tabs">
+    <div class="tab active" data-tab="products">Products</div>
+    <div class="tab" data-tab="suppliers">Suppliers</div>
+  </div>
+  <div class="content" id="content">
+    <div class="empty-state">
+      <div class="big">Loading…</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = window.location.origin;
+let token = sessionStorage.getItem('zhao_admin_token');
+let role = sessionStorage.getItem('zhao_admin_role');
+let username = sessionStorage.getItem('zhao_admin_username');
+
+const loginScreen = document.getElementById('login-screen');
+const appScreen = document.getElementById('app-screen');
+const loginForm = document.getElementById('login-form');
+const loginError = document.getElementById('login-error');
+const loginBtn = document.getElementById('login-btn');
+const content = document.getElementById('content');
+
+function showApp() {
+  loginScreen.style.display = 'none';
+  appScreen.style.display = 'block';
+  document.getElementById('who-username').textContent = username;
+  document.getElementById('who-role').textContent = role;
+  loadTab('products');
+}
+
+function showLogin() {
+  appScreen.style.display = 'none';
+  loginScreen.style.display = 'flex';
+}
+
+loginForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  loginError.style.display = 'none';
+  loginBtn.disabled = true;
+  loginBtn.textContent = 'Signing in…';
+
+  const body = {
+    username: document.getElementById('username').value,
+    password: document.getElementById('password').value,
+  };
+
+  try {
+    const res = await fetch(`${API}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Incorrect username or password');
+    }
+    const data = await res.json();
+    token = data.access_token;
+    role = data.role;
+    username = data.username;
+    sessionStorage.setItem('zhao_admin_token', token);
+    sessionStorage.setItem('zhao_admin_role', role);
+    sessionStorage.setItem('zhao_admin_username', username);
+    showApp();
+  } catch (err) {
+    loginError.textContent = err.message;
+    loginError.style.display = 'block';
+  } finally {
+    loginBtn.disabled = false;
+    loginBtn.textContent = 'Sign in';
+  }
+});
+
+document.getElementById('logout-btn').addEventListener('click', () => {
+  sessionStorage.clear();
+  token = null;
+  showLogin();
+});
+
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    loadTab(tab.dataset.tab);
+  });
+});
+
+async function authedFetch(path) {
+  const res = await fetch(`${API}${path}`, {
+    headers: { 'Authorization': `Bearer ${token}` },
+  });
+  if (res.status === 401) {
+    sessionStorage.clear();
+    showLogin();
+    throw new Error('Session expired');
+  }
+  return res.json();
+}
+
+async function loadTab(tab) {
+  content.innerHTML = '<div class="empty-state"><div class="big">Loading…</div></div>';
+  try {
+    if (tab === 'products') {
+      const products = await authedFetch('/api/admin/products');
+      renderProducts(products);
+    } else {
+      const suppliers = await authedFetch('/api/admin/suppliers');
+      renderSuppliers(suppliers);
+    }
+  } catch (err) {
+    content.innerHTML = `<div class="empty-state"><div class="big">${err.message}</div></div>`;
+  }
+}
+
+function renderProducts(products) {
+  if (products.length === 0) {
+    content.innerHTML = `
+      <div class="empty-state">
+        <div class="big">No products yet</div>
+        <div class="small">Once the automatic import from a supplier (CJdropshipping) is connected, every imported item will appear here first for your review — nothing reaches the storefront until you approve it.</div>
+      </div>`;
+    return;
+  }
+  let rows = products.map(p => `
+    <tr>
+      <td>${p.name}</td>
+      <td>${p.category}</td>
+      <td>$${p.retail_price_usd.toFixed(2)}</td>
+      <td><span class="status-pill status-${p.status}">${p.status.replace('_',' ')}</span></td>
+      <td>${p.stock_status}</td>
+    </tr>`).join('');
+  content.innerHTML = `
+    <table>
+      <thead><tr><th>Name</th><th>Category</th><th>Price</th><th>Status</th><th>Stock</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+function renderSuppliers(suppliers) {
+  if (suppliers.length === 0) {
+    content.innerHTML = `
+      <div class="empty-state">
+        <div class="big">No suppliers connected yet</div>
+        <div class="small">CJdropshipping will be the first one connected here, once that integration is built.</div>
+      </div>`;
+    return;
+  }
+  let rows = suppliers.map(s => `
+    <tr>
+      <td>${s.display_name}</td>
+      <td>${s.code}</td>
+      <td>${s.active ? 'Active' : 'Inactive'}</td>
+    </tr>`).join('');
+  content.innerHTML = `
+    <table>
+      <thead><tr><th>Name</th><th>Code</th><th>Status</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+// On load: resume session if we have a token
+if (token) {
+  showApp();
+} else {
+  showLogin();
+}
+</script>
+</body>
+</html>
