@@ -6,11 +6,53 @@ is reachable and the database is reachable. No supplier calls, no admin
 auth, no customer-facing endpoint yet — those are Steps 2+ and each gets
 built and tested on its own, per the agreed incremental sequence.
 """
-from fastapi import FastAPI
-from sqlalchemy import text
-from app.db import engine
+import json
+from contextlib import asynccontextmanager
 
-app = FastAPI(title="ZHAO Global Backend", version="0.1.0")
+from fastapi import FastAPI
+from sqlalchemy import text, select
+from app.db import engine, SessionLocal
+from app.config import settings
+from app.models import AdminUser
+from app.security import hash_password
+from app.routers import admin as admin_router
+
+
+async def seed_admin_accounts():
+    """Create admin accounts from ADMIN_SEED_JSON, but only the ones that
+    don't already exist (by username) — safe to leave this variable set
+    across restarts/redeploys, it never overwrites a password once created."""
+    if not settings.admin_seed_json:
+        return
+
+    try:
+        accounts = json.loads(settings.admin_seed_json)
+    except ValueError:
+        return
+
+    async with SessionLocal() as db:
+        for acc in accounts:
+            existing = await db.execute(
+                select(AdminUser).where(AdminUser.username == acc["username"])
+            )
+            if existing.scalar_one_or_none() is not None:
+                continue
+            db.add(AdminUser(
+                username=acc["username"],
+                password_hash=hash_password(acc["password"]),
+                role=acc.get("role", "admin"),
+            ))
+        await db.commit()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await seed_admin_accounts()
+    yield
+
+
+app = FastAPI(title="ZHAO Global Backend", version="0.1.0", lifespan=lifespan)
+app.include_router(admin_router.router)
 
 
 @app.get("/")
