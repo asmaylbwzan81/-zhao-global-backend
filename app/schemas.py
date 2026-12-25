@@ -65,3 +65,22 @@ class SupplierProductOut(BaseModel):
     raw_price: float
     raw_currency: str
     raw_category: str | None = None
+
+
+class ReviewDecisionRequest(BaseModel):
+    shipping_cost_usd: float = 0.0
+    margin_percent: float | None = None  # None -> server's default margin
+
+
+class ReviewDecisionOut(BaseModel):
+    """What ZHAO Admin shows right after an approve/reject click — enough
+    to update the row in place without re-fetching the whole list."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    status: str
+    retail_price_usd: float
+    base_cost_usd: float
+    shipping_cost_usd: float
+    margin_percent: float
