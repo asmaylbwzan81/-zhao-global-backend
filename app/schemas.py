@@ -117,6 +117,14 @@ class SyncRevisionOut(BaseModel):
     status: str
 
 
+class AdminUserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    username: str
+    role: str
+
+
 class SyncLogOut(BaseModel):
     """What a manual "run sync now" call returns — a summary of what the
     run found, not the revisions themselves (those are listed separately

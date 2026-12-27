@@ -18,7 +18,7 @@ from app.schemas import (
     LoginRequest, LoginResponse, MeResponse, SupplierOut, ProductOut,
     ImportJobRequest, ImportJobOut, SupplierProductOut,
     ReviewDecisionRequest, ReviewDecisionOut,
-    SyncRevisionOut, SyncLogOut,
+    SyncRevisionOut, SyncLogOut, AdminUserOut,
 )
 from app.security import verify_password, create_access_token
 from app.services.imports import run_cj_import, get_or_create_cj_supplier
@@ -219,3 +219,40 @@ async def reject_sync_revision_endpoint(
     revision = await _get_sync_revision_or_404(db, revision_id)
     await reject_sync_revision(db, revision, admin_username=current["sub"])
     return {"id": revision.id, "status": "rejected"}
+
+
+# ---------------------------------------------------------------------------
+# Admin-account housekeeping. Accounts are normally created once via
+# ADMIN_SEED_JSON (see app/main.py:seed_admin_accounts) and never touched
+# again. These two endpoints exist so a temporary admin account (e.g. one
+# created just to run a one-off batch job) can be listed and removed
+# afterward, without ever resetting ismail's or his brother's passwords.
+# ---------------------------------------------------------------------------
+
+@router.get("/admins", response_model=list[AdminUserOut])
+async def list_admins(
+    db: AsyncSession = Depends(get_db),
+    current=Depends(get_current_admin),
+):
+    result = await db.execute(select(AdminUser))
+    return result.scalars().all()
+
+
+@router.delete("/admins/{username}")
+async def delete_admin(
+    username: str,
+    db: AsyncSession = Depends(get_db),
+    current=Depends(get_current_admin),
+):
+    result = await db.execute(select(AdminUser).where(AdminUser.username == username))
+    target = result.scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=404, detail="Admin account not found")
+
+    total = (await db.execute(select(AdminUser))).scalars().all()
+    if len(total) <= 1:
+        raise HTTPException(status_code=409, detail="Cannot delete the last remaining admin account")
+
+    await db.delete(target)
+    await db.commit()
+    return {"username": username, "status": "deleted"}
